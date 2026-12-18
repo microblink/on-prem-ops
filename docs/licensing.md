@@ -1,27 +1,26 @@
 # Licensing
 
-The on-prem API requires a valid license. The runtime reads two values:
+The on-prem API needs a valid MicroblinkCore license. Microblink issues it as two values, and the container reads both from its environment:
 
 -   `LICENSE_KEY`
 -   `LICENSE_APPLICATION_ID`
 
-Both values are supplied when the license is issued.
+The application ID must be the one issued with the license key. Keep both in a secret store. Don't put them in an image, a committed Compose file, a Helm values file, or logs.
 
 ## Docker Compose
 
-Set the values in the environment file used by Docker Compose:
+Set the values in the `.env` file next to `docker-compose.yaml`:
 
 ```dotenv
 LICENSE_KEY=<license-key>
 LICENSE_APPLICATION_ID=<application-id>
 ```
 
-See [Docker Compose](docker-compose.md#compose-file) for the complete reference
-deployment.
+See [Docker Compose](docker-compose.md#compose-file) for the full file.
 
 ## Kubernetes
 
-Store the same two values in a Kubernetes Secret:
+Save the values as a Secret manifest, `license-secret.yaml`, and apply it in the namespace where the API runs:
 
 ```yaml
 apiVersion: v1
@@ -34,30 +33,20 @@ stringData:
     LICENSE_APPLICATION_ID: <application-id>
 ```
 
-The deployment must expose both Secret keys to the container as environment
-variables. The bundled chart references an existing Secret with:
-
-```yaml
-auth:
-    license:
-        secretName: microblink-license
-        createSecret: false
+```bash
+kubectl apply -f license-secret.yaml
 ```
 
-The chart can create the Secret when `createSecret` is enabled, but an existing
-Secret avoids placing the license key in a Helm values file. See
-[Kubernetes and Helm](kubernetes.md#create-the-license-object) for the
-installation flow.
+The bundled chart loads every key of the Secret named in `auth.license.secretName` (default `microblink-license`) into the container environment, so this Secret needs no further chart values.
+
+The chart can create the Secret itself when `auth.license.createSecret` is `true`, but then the license key sits in your Helm values. An existing Secret avoids that.
 
 ## License behavior
 
-The Worker cannot become ready with an invalid license.
+-   A container with a missing or invalid license stops at startup, and so does one whose online license isn't granted server permission when it starts.
+-   The license decides which operations are allowed. Each endpoint returns HTTP `403` when the license doesn't include its operation: document verification for `/api/v3/verify`, generic image verification for `/api/v3/verify-generic-image`, and document extraction for `/api/v3/extract` and `/api/v3/extract-barcode`.
+-   Document and barcode extraction need extraction and local-model rights, without document-verification rights. They work in both `Extract` and `ExtractAndVerify`.
+-   Generic image verification needs both generic image verification and generative AI check rights. A license with only these two rights works in `ExtractAndVerify`; it needs neither document-verification nor extraction rights.
+-   A request returns HTTP `401` when the license is locked or its server permission can't be renewed.
 
-License capabilities are also checked per operation. An extraction-capable
-license can use the extraction endpoints. `POST /api/v3/verify` returns HTTP
-`403` when the active license does not include document verification.
-
-License capability and runtime mode are independent; see
-[Mode and license](deployment-modes.md#mode-and-license). API clients should
-handle the operational responses listed under
-[Validation errors](api-integration.md#validation-errors).
+The license and the [deployment mode](deployment-modes.md#mode-and-license) are independent: a verification-capable license still can't verify in `Extract` mode. Clients should handle the responses listed under [Errors](api-integration.md#errors).

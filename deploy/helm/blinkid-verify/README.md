@@ -1,27 +1,21 @@
-# BlinkID Verify Helm chart
+# blinkid-verify Helm chart
 
-This reference chart deploys one BlinkID Verify self-hosted single-image
-container per pod. Each container includes the API, Workers, and runtime models.
-The image supports Linux AMD64 nodes.
+Deploys the Microblink on-prem API to Kubernetes. Each pod runs one container with the API, the processing workers, and the runtime models. The image runs only on Linux AMD64 nodes.
 
-For throughput, replica, and worker sizing, see
-[Scaling](../../../docs/scaling.md).
+## Quick start
 
-## Install from this repository
+1. Create the license Secret as described in [Create the license object](../../../docs/kubernetes.md#create-the-license-object).
+2. Install the chart from the repository root:
 
-Create the license Secret described in the
-[Kubernetes guide](../../../docs/kubernetes.md#create-the-license-object),
-then install the bundled chart from the repository root:
+    ```bash
+    helm install microblink-self-hosted \
+      ./deploy/helm/blinkid-verify \
+      --set-string blinkIdVerify.image.tag=<image-version>
+    ```
 
-```bash
-helm install microblink-self-hosted \
-  ./deploy/helm/blinkid-verify \
-  --set-string blinkIdVerify.image.tag=<image-version>
-```
+If you omit the tag, the chart uses its `appVersion`.
 
-For a repeatable deployment, copy [values.yaml](values.yaml), change only the
-required settings, and commit that deployment-specific values file to your
-operations repository without license credentials:
+For repeatable deployments, copy [values.yaml](values.yaml), change only what you need, and keep that file in your own configuration repository, without license credentials:
 
 ```bash
 helm upgrade --install microblink-self-hosted \
@@ -29,28 +23,39 @@ helm upgrade --install microblink-self-hosted \
   --values /path/to/values.yaml
 ```
 
-## Important values
+The [Kubernetes and Helm guide](../../../docs/kubernetes.md) walks through the whole install, testing the API, probes, security, upgrades, and rollback.
 
-| Value                                       | Default                      | Role                                                                          |
-| ------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------- |
-| `auth.license.secretName`                   | `microblink-license`         | Existing Secret containing both license keys.                                 |
-| `auth.license.createSecret`                 | `false`                      | Creates the Secret from Helm values when enabled.                             |
-| `blinkIdVerify.replicaCount`                | `1`                          | Number of single-image pods.                                                  |
-| `blinkIdVerify.image.repository`            | Public single-image registry | Container image repository.                                                   |
-| `blinkIdVerify.image.tag`                   | Chart application version    | Product image version.                                                        |
-| `blinkIdVerify.resources`                   | 2–4 CPU, 4–8 GiB             | Pod requests and limits.                                                      |
-| `blinkIdVerify.env.DOCVER_WORKFLOW`         | `ExtractAndVerify`           | Selects verification or extraction-only mode.                                 |
-| `blinkIdVerify.env.MicroblinkInflightLimit` | derived                      | Concurrent requests admitted per pod; one more than the derived Worker count. |
-| `blinkIdVerify.env.MicroblinkQueueLimit`    | `2`                          | Small per-pod routing-burst queue; matches the image default.                 |
-| `blinkIdVerify.logFiles.enabled`            | `false`                      | Mirrors logs to an optional `/var/log` volume.                                |
-| `blinkIdVerify.ingress.enabled`             | `false`                      | Creates an Ingress from the configured hosts.                                 |
+## Values
 
-Only use `blinkIdVerify.extraEnv` for variables listed in the
-[public environment-variable reference](../../../docs/environment-variables.md).
-The image supplies its internal transport, timeout, metadata, and model-serving
-configuration.
+| Value                                                                  | Default                                                              | Purpose                                                                                                                                                      |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auth.license.secretName`                                              | `microblink-license`                                                 | Secret with `LICENSE_KEY` and `LICENSE_APPLICATION_ID`, loaded into the container environment.                                                               |
+| `auth.license.createSecret`                                            | `false`                                                              | Create that Secret from `auth.license.licenseKey` and `auth.license.applicationId`. Prefer an externally managed Secret so the key stays out of Helm values. |
+| `blinkIdVerify.replicaCount`                                           | `1`                                                                  | Number of pods.                                                                                                                                              |
+| `blinkIdVerify.image.repository`                                       | `us-docker.pkg.dev/document-verification-public/on-prem/core`        | Image repository.                                                                                                                                            |
+| `blinkIdVerify.image.tag`                                              | Chart `appVersion`                                                   | Image version.                                                                                                                                               |
+| `blinkIdVerify.image.pullPolicy`                                       | `IfNotPresent`                                                       | Image pull policy.                                                                                                                                           |
+| `blinkIdVerify.image.pullSecrets`                                      | `[]`                                                                 | Image pull Secrets.                                                                                                                                          |
+| `blinkIdVerify.resources`                                              | Requests 2 CPU, 4 GiB; limits 4 CPU, 8 GiB                           | Container resources.                                                                                                                                         |
+| `blinkIdVerify.env.DOCVER_WORKFLOW`                                    | `ExtractAndVerify`                                                   | [Deployment mode](../../../docs/deployment-modes.md).                                                                                                        |
+| `blinkIdVerify.env.MicroblinkInflightLimit`                            | Not set                                                              | Requests processed at once per pod. The image derives it as one more than the worker count.                                                                  |
+| `blinkIdVerify.env.MicroblinkQueueLimit`                               | `"2"`                                                                | Requests allowed to wait per pod. Matches the image default.                                                                                                 |
+| `blinkIdVerify.extraEnv`                                               | `[]`                                                                 | More environment variables, as `name`/`value` pairs.                                                                                                         |
+| `blinkIdVerify.extraSecrets`                                           | `[]`                                                                 | Names of extra Secrets whose keys are added to the environment.                                                                                              |
+| `blinkIdVerify.logFiles.enabled`                                       | `false`                                                              | Also write log files to an `emptyDir` at `/var/log`.                                                                                                         |
+| `blinkIdVerify.service.type`, `.port`                                  | `ClusterIP`, `8080`                                                  | Service type and port.                                                                                                                                       |
+| `blinkIdVerify.ingress.enabled`                                        | `false`                                                              | Create an Ingress. Configure `className`, `annotations`, `tls`, `hosts`, and `pathType` next to it.                                                          |
+| `blinkIdVerify.probes`                                                 | See [Probes](../../../docs/kubernetes.md#probes)                     | Startup, readiness, and liveness probe paths and timing.                                                                                                     |
+| `blinkIdVerify.terminationGracePeriodSeconds`                          | `30`                                                                 | Pod termination grace period.                                                                                                                                |
+| `blinkIdVerify.nodeSelector`                                           | `kubernetes.io/arch: amd64`                                          | Node selection.                                                                                                                                              |
+| `blinkIdVerify.tolerations`, `.affinity`, `.topologySpreadConstraints` | Empty                                                                | Pod scheduling.                                                                                                                                              |
+| `blinkIdVerify.podAnnotations`                                         | `{}`                                                                 | Pod annotations.                                                                                                                                             |
+| `blinkIdVerify.podSecurityContext`                                     | `fsGroup: 65534`                                                     | Pod security context.                                                                                                                                        |
+| `blinkIdVerify.containerSecurityContext`                               | Non-root UID/GID `65534`, read-only root filesystem, no capabilities | Container security context.                                                                                                                                  |
+| `blinkIdVerify.volumes.tmp`, `.varTmp`, `.varLog`                      | No size limit                                                        | `sizeLimit` for the `/tmp`, `/var/tmp`, and `/var/log` volumes.                                                                                              |
+| `blinkIdVerify.serviceAccount.create`                                  | `false`                                                              | Create a dedicated ServiceAccount. The container doesn't call the Kubernetes API.                                                                            |
+| `blinkIdVerify.nameOverride`, `.fullnameOverride`                      | `blinkid-verify`, empty                                              | Resource names.                                                                                                                                              |
 
-See the complete [Kubernetes and Helm guide](../../../docs/kubernetes.md) for
-security, probes, upgrades, rollback, and capacity guidance. For request
-admission and replica strategy, see
-[Queueing and backpressure](../../../docs/scaling.md#queueing-and-backpressure).
+Only set variables listed in the [environment-variable reference](../../../docs/environment-variables.md) through `env`, `extraEnv`, or `extraSecrets`. The image already configures its internal transport, timeouts, metadata, and model execution.
+
+The container derives its worker count from the CPU and memory limits in `blinkIdVerify.resources.limits`. For resource, replica, and queue sizing, see [Scaling](../../../docs/scaling.md) and [Queueing and backpressure](../../../docs/scaling.md#queueing-and-backpressure).

@@ -2,8 +2,8 @@ apiVersion: v2
 name: blinkid-verify
 description: BlinkID Verify self-hosted single-image deployment
 type: application
-version: 1.1.0
-appVersion: "4000.6.0"
+version: 1.2.0
+appVersion: "4000.9.0"
 kubeVersion: ">=1.19.0-0"
 home: https://docs.microblink.com/verify
 sources:

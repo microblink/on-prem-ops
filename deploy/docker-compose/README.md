@@ -1,38 +1,13 @@
 # Docker Compose reference
 
-This directory contains a runnable Docker Compose deployment for the BlinkID
-Verify self-hosted single image.
+A runnable Docker Compose deployment of the Microblink on-prem API: [`docker-compose.yaml`](docker-compose.yaml) and the settings template [`.env.example`](.env.example).
 
-1. Copy `.env.example` to `.env`.
-2. Set the image version and license values in `.env`.
-3. Start the deployment:
+## Quick start
 
-    ```bash
-    docker compose up -d
-    ```
+In this directory, copy the settings template and fill in the image version and license:
 
-4. Wait for readiness:
+```bash
+cp -n .env.example .env
+```
 
-    ```bash
-    curl --fail http://localhost:8080/health/ready
-    ```
-
-5. Send a verification request:
-
-    ```bash
-    curl --fail --location --output sample-front.jpg \
-      https://storage.googleapis.com/microblink-data-public/microblink-api/test-set/blinkid/SGP_ID_FRONT_new/SGP_ID_FRONT_sample.jpg
-    curl --fail --location --output sample-back.jpg \
-      https://storage.googleapis.com/microblink-data-public/microblink-api/test-set/blinkid/SGP_ID_BACK_new/SGP_ID_BACK_sample.jpg
-
-    curl -X POST http://localhost:8080/api/v3/verify \
-      -F "imageFirstSide=@sample-front.jpg" \
-      -F "imageSecondSide=@sample-back.jpg"
-    ```
-
-See the [Docker Compose guide](../../docs/docker-compose.md) for operational
-guidance, the
-[environment-variable reference](../../docs/environment-variables.md) for
-supported customer configuration, and
-[Scaling](../../docs/scaling.md#queueing-and-backpressure) for admission and
-queue guidance.
+Then follow the [Docker Compose guide](../../docs/docker-compose.md#quick-start) from step 2. It also describes every `.env` setting, logs, and updates.

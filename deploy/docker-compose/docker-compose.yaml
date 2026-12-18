@@ -7,18 +7,12 @@ services:
       LICENSE_KEY: ${LICENSE_KEY:?Set LICENSE_KEY}
       LICENSE_APPLICATION_ID: ${LICENSE_APPLICATION_ID:?Set LICENSE_APPLICATION_ID}
       DOCVER_WORKFLOW: ${DOCVER_WORKFLOW:-ExtractAndVerify}
-      MicroblinkInflightLimit: ${BLINKID_VERIFY_INFLIGHT_LIMIT:-1}
-      MicroblinkQueueLimit: ${BLINKID_VERIFY_QUEUE_LIMIT:-0}
+      MicroblinkInflightLimit: ${BLINKID_VERIFY_INFLIGHT_LIMIT:-}
+      MicroblinkQueueLimit: ${BLINKID_VERIFY_QUEUE_LIMIT:-}
       LOG_FILES_ENABLED: ${LOG_FILES_ENABLED:-0}
     healthcheck:
-      test:
-        [
-          "CMD",
-          "wget",
-          "--quiet",
-          "--output-document=/dev/null",
-          "http://localhost:8080/health/ready",
-        ]
+      # The image has no shell or HTTP client; the API binary checks itself.
+      test: ["CMD", "/app/native-api", "--probe", "/health/ready"]
       interval: 30s
       timeout: 10s
       retries: 5
