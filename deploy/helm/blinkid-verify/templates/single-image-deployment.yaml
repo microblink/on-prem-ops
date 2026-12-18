@@ -39,6 +39,11 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            # Health checks are answered here by threads of their own, whatever the API's
+            # connections are doing.
+            - name: health
+              containerPort: 8081
+              protocol: TCP
           volumeMounts:
             - name: tmp
               mountPath: /tmp
@@ -77,7 +82,7 @@ spec:
           livenessProbe:
             httpGet:
               path: {{ .Values.blinkIdVerify.probes.liveness.path }}
-              port: http
+              port: health
             initialDelaySeconds: {{ .Values.blinkIdVerify.probes.liveness.initialDelaySeconds }}
             periodSeconds: {{ .Values.blinkIdVerify.probes.liveness.periodSeconds }}
             timeoutSeconds: {{ .Values.blinkIdVerify.probes.liveness.timeoutSeconds }}
@@ -85,7 +90,7 @@ spec:
           readinessProbe:
             httpGet:
               path: {{ .Values.blinkIdVerify.probes.readiness.path }}
-              port: http
+              port: health
             initialDelaySeconds: {{ .Values.blinkIdVerify.probes.readiness.initialDelaySeconds }}
             periodSeconds: {{ .Values.blinkIdVerify.probes.readiness.periodSeconds }}
             timeoutSeconds: {{ .Values.blinkIdVerify.probes.readiness.timeoutSeconds }}
@@ -94,7 +99,7 @@ spec:
           startupProbe:
             httpGet:
               path: {{ .Values.blinkIdVerify.probes.startup.path }}
-              port: http
+              port: health
             periodSeconds: {{ .Values.blinkIdVerify.probes.startup.periodSeconds }}
             timeoutSeconds: {{ .Values.blinkIdVerify.probes.startup.timeoutSeconds }}
             failureThreshold: {{ .Values.blinkIdVerify.probes.startup.failureThreshold }}

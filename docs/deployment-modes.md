@@ -1,49 +1,29 @@
 # Deployment modes
 
-The on-prem API uses `DOCVER_WORKFLOW` to select which runtime components are
-started.
+`DOCVER_WORKFLOW` selects whether the container loads the verification models and which endpoints are enabled.
 
-| Mode                      | `DOCVER_WORKFLOW` value | Available operations                             | Server-side verification models |
-| ------------------------- | ----------------------- | ------------------------------------------------ | ------------------------------- |
-| Extraction + Verification | `ExtractAndVerify`      | Extraction, barcode extraction, and verification | Started                         |
-| Extraction                | `Extract`               | Document extraction and barcode extraction       | Not started                     |
+| Mode                      | `DOCVER_WORKFLOW`            | Enabled endpoints                                                                              | Verification models |
+| ------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- | ------------------- |
+| Extraction + Verification | `ExtractAndVerify` (default) | `/api/v3/verify`, `/api/v3/verify-generic-image`, `/api/v3/extract`, `/api/v3/extract-barcode` | Loaded              |
+| Extraction                | `Extract`                    | `/api/v3/extract`, `/api/v3/extract-barcode`                                                   | Not loaded          |
 
-`ExtractAndVerify` is the default when `DOCVER_WORKFLOW` is not set. Any other
-value causes container startup to fail.
+Any other value stops the container at startup.
 
-Use `ExtractAndVerify` by default for the strongest available protection and
-comprehensive document verification. This mode requires a
-license with document-verification capability and enough memory for the bundled
-verification models. Validate the selected mode with the process described in
-[Estimating capacity](scaling.md#estimating-capacity).
-
-## Extraction + Verification
-
-`ExtractAndVerify` enables:
-
--   [`POST /api/v3/verify`](api-integration.md#document-verification)
--   [`POST /api/v3/extract`](api-integration.md#document-extraction)
--   [`POST /api/v3/extract-barcode`](api-integration.md#barcode-extraction)
-
-This mode starts the server-side verification models. The active
-[license](licensing.md#license-behavior) must include document verification. If
-it does not, verification requests return HTTP `403`.
+Set the mode in `.env` for [Docker Compose](docker-compose.md) or under `blinkIdVerify.env` for [Helm](kubernetes.md#configure-the-release):
 
 ```dotenv
 DOCVER_WORKFLOW=ExtractAndVerify
 ```
 
+Use `ExtractAndVerify` for document or generic image verification, and `Extract` when you only need extraction. `ExtractAndVerify` needs more memory, because the container loads the verification models; see [Estimating capacity](scaling.md#estimating-capacity).
+
+## Extraction + Verification
+
+`ExtractAndVerify` loads the verification models and enables every endpoint in the table. See [API integration](api-integration.md) for each request.
+
 ## Extraction
 
-`Extract` is available for deployments that are intentionally licensed and
-configured for extraction or barcode extraction without document verification:
-
--   [`POST /api/v3/extract`](api-integration.md#document-extraction)
--   [`POST /api/v3/extract-barcode`](api-integration.md#barcode-extraction)
-
-The model files remain in the image, but the Worker does not load the server-side
-verification models. A request to `POST /api/v3/verify` returns HTTP `400`
-because the endpoint is disabled in this mode.
+`Extract` runs [document](api-integration.md#document-extraction) and [barcode](api-integration.md#barcode-extraction) extraction without loading the verification models. The models stay in the image, but the container doesn't load them, and the container skips the startup memory check that `ExtractAndVerify` makes for them. `POST /api/v3/verify` and `POST /api/v3/verify-generic-image` return HTTP `400` because they are disabled in this mode.
 
 ```dotenv
 DOCVER_WORKFLOW=Extract
@@ -51,13 +31,9 @@ DOCVER_WORKFLOW=Extract
 
 ## Mode and license
 
-The deployment mode and license have separate roles:
+The mode and the license do different jobs:
 
--   `DOCVER_WORKFLOW` controls which runtime components and endpoints are
-    enabled.
--   The license controls which operations the runtime is
-    permitted to perform.
+-   `DOCVER_WORKFLOW` decides whether the verification models are loaded and which endpoints are enabled.
+-   The [license](licensing.md#license-behavior) decides which operations the API may perform. An enabled endpoint still returns HTTP `403` when the license doesn't include its operation.
 
-Configure both for the capabilities expected from the deployment.
-The supported environment syntax and default are documented under
-[Workflow and capacity](environment-variables.md#workflow-and-capacity).
+Configure both to match what the deployment should do. The variable is also listed under [Workflow and capacity](environment-variables.md#workflow-and-capacity).
