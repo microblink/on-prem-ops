@@ -1,72 +1,58 @@
 # API integration
 
-The on-prem API exposes endpoints for document verification, document
-extraction, and barcode extraction.
+The on-prem API accepts document and image uploads over HTTP on port `8080` and returns JSON. Use this guide to call its endpoints and handle their responses.
 
-| Operation             | Endpoint                       |
-| --------------------- | ------------------------------ |
-| Document verification | `POST /api/v3/verify`          |
-| Document extraction   | `POST /api/v3/extract`         |
-| Barcode extraction    | `POST /api/v3/extract-barcode` |
-| OpenAPI schema        | `GET /api/v3/schema.json`      |
+## Quick start
 
-The availability of the endpoints also depends on the selected
-[deployment mode](deployment-modes.md) and
-[license capability](licensing.md#license-behavior).
+Start with the [quick start](README.md#quick-start): it downloads sample images and sends a first verification request. The examples in this guide reuse `sample-front.jpg` and `sample-back.jpg`.
+
+## Endpoints
+
+| Operation                  | Endpoint                            |
+| -------------------------- | ----------------------------------- |
+| Document verification      | `POST /api/v3/verify`               |
+| Generic image verification | `POST /api/v3/verify-generic-image` |
+| Document extraction        | `POST /api/v3/extract`              |
+| Barcode extraction         | `POST /api/v3/extract-barcode`      |
+| OpenAPI schema             | `GET /api/v3/schema.json`           |
+
+Which endpoints work depends on the [deployment mode](deployment-modes.md) and on what the [license](licensing.md#license-behavior) allows.
+
+`GET /api/v3/schema.json` is the authoritative request and response contract for the installed version. The limits below apply on top of what the schema can express.
+
+Requests that start in a Verify SDK, including injection-attack settings and
+results, are described in
+[Verify SDK and API integration](verify-sdk-api-integration.md).
 
 ## Request format
 
-V3 image requests use `multipart/form-data`. Images are uploaded as file parts.
-Request configuration is sent as one JSON object in a multipart part named
-`configuration`.
-
-Whole-object example:
-
-```text
-configuration={"extraction":{"redactionSettings":{"globalMode":"FullResult"}}}
-```
-
-File-backed example:
-
-```text
-configuration=@config.json;type=application/json
-```
-
-Uploaded images must be JPEG or PNG, no larger than 25 MiB each, at least 32 by
-32 pixels, and no more extreme than a 20:1 aspect ratio. These are only the
-technical input requirements. Consult our
-[documentation website](https://docs.microblink.com/verify) for guidance on
-image quality for product performance.
-
-The configuration part is limited to 1 MiB, and the complete multipart body is
-limited to 76 MiB. How many requests a container admits at once is described
-under [Workflow and capacity](environment-variables.md#workflow-and-capacity),
-and its memory requirement under
-[Memory limits](environment-variables.md#memory-limits).
-
-Use `GET /api/v3/schema.json` as the authoritative request and response
-contract. The runtime limits above apply in addition to what the OpenAPI schema
-can express.
-
-**Enum-shaped schema values are open**. The listed strings are the values known
-to the installed version, while clients should preserve unknown strings
-returned by future versions. Configuration requests must still use a listed
-value.
-
-The examples below use local image files. For a quick smoke test, download
-sample images first:
+V3 requests use `multipart/form-data`. Send images as file parts. Send request settings as one JSON object in a part named `configuration`, either inline or from a file:
 
 ```bash
-curl --fail --location --output sample-front.jpg \
-  https://storage.googleapis.com/microblink-data-public/microblink-api/test-set/blinkid/SGP_ID_FRONT_new/SGP_ID_FRONT_sample.jpg
-curl --fail --location --output sample-back.jpg \
-  https://storage.googleapis.com/microblink-data-public/microblink-api/test-set/blinkid/SGP_ID_BACK_new/SGP_ID_BACK_sample.jpg
+-F 'configuration={"extraction":{"redactionSettings":{"globalMode":"FullResult"}}}'
+-F "configuration=@config.json;type=application/json"
 ```
+
+You can also send a `traceId` part (up to 256 characters). The response returns it as `runtime.traceId` so you can correlate requests.
+
+Input limits:
+
+| Limit                | Value                                                  |
+| -------------------- | ------------------------------------------------------ |
+| Image format         | JPEG or PNG                                            |
+| Image file size      | 25 MiB per image                                       |
+| Image dimensions     | At least 32 × 32 pixels, at most 60 megapixels decoded |
+| Image aspect ratio   | At most 20:1                                           |
+| `configuration` part | 1 MiB                                                  |
+| Whole multipart body | 77 MiB                                                 |
+
+These are technical limits only. For image quality guidance, see the [product documentation](https://docs.microblink.com/verify). How many requests a container admits at once is described under [Workflow and capacity](environment-variables.md#workflow-and-capacity), and its memory requirement under [Memory limits](environment-variables.md#memory-limits).
+
+**Enum values in the schema are open.** The listed strings are the values the installed version knows. Clients should accept and preserve unknown strings that later versions return. Requests must still use a listed value.
 
 ## Document verification
 
-`POST /api/v3/verify` extracts document data and runs the enabled verification
-checks.
+`POST /api/v3/verify` extracts document data and runs the enabled verification checks.
 
 ```bash
 curl -X POST http://localhost:8080/api/v3/verify \
@@ -74,7 +60,7 @@ curl -X POST http://localhost:8080/api/v3/verify \
   -F "imageSecondSide=@sample-back.jpg"
 ```
 
-Use `verification.useCase.verificationPolicy` for a high-level policy choice:
+To choose a high-level policy, set `verification.useCase.verificationPolicy` to `HighConversion`, `Balanced`, or `HighAssurance`:
 
 ```bash
 curl -X POST http://localhost:8080/api/v3/verify \
@@ -89,14 +75,13 @@ Supported image combinations:
 -   `imageFirstSide` and `imageSecondSide`
 -   `imageFirstSide`, `imageSecondSide`, and `imageBarcode`
 
-The response contains the verification verdict, failed checks, individual check
-results, image assessment, pipeline information, runtime information, and the
-shared extraction result.
+Send `imageBarcode` and `sdkMetadata` only when a Microblink SDK such as BlinkID produces them.
+
+The response contains the verdict, the failed checks, every check result, the image assessment, pipeline and runtime information, and the extraction result.
 
 ## Document extraction
 
-`POST /api/v3/extract` extracts document data without running document
-verification.
+`POST /api/v3/extract` extracts document data without verification.
 
 ```bash
 curl -X POST http://localhost:8080/api/v3/extract \
@@ -107,28 +92,22 @@ curl -X POST http://localhost:8080/api/v3/extract \
 Supported image combinations:
 
 -   `imageFirstSide`
--   `imageFirstSide` and `imageSecondSide`
 -   `imageSecondSide`
+-   `imageFirstSide` and `imageSecondSide`
 -   `imageFirstSide`, `imageSecondSide`, and `imageBarcode`
 
-For document processing, the optional `imageBarcode` is only meant to be used
-when a Microblink SDK such as BlinkID provides it.
-
-Barcode-only requests use `/api/v3/extract-barcode`.
+As with verification, send `imageBarcode` only when a Microblink SDK such as BlinkID produces it. For a barcode on its own, use [`/api/v3/extract-barcode`](#barcode-extraction).
 
 The response contains:
 
--   `imageAssessment`, describing image capture and quality.
--   `extraction`, containing document classification, extracted fields,
-    per-side results, and requested images.
--   `runtime`, containing runtime information for the request.
--   `configurationUsed`, containing the explicit and default settings used for
-    extraction.
+-   `imageAssessment`: image capture and quality.
+-   `extraction`: document classification, extracted fields, per-side results, and requested images.
+-   `runtime`: runtime information for the request.
+-   `configurationUsed`: the explicit and default settings used for extraction.
 
 ## Barcode extraction
 
-`POST /api/v3/extract-barcode` scans and parses one barcode image without
-document-side extraction or verification.
+`POST /api/v3/extract-barcode` scans and parses one barcode image, without document extraction or verification.
 
 ```bash
 curl -X POST http://localhost:8080/api/v3/extract-barcode \
@@ -136,34 +115,44 @@ curl -X POST http://localhost:8080/api/v3/extract-barcode \
   -F "image=@/path/to/barcode.jpg"
 ```
 
-The endpoint accepts the `image`, `configuration`, and `traceId` multipart
-parts. PDF417 and QR scanning are enabled by default. At least one barcode
-symbology must remain enabled.
+The endpoint accepts the `image`, `configuration`, and `traceId` parts. PDF417 and QR scanning are on by default, and at least one must stay enabled.
 
-The response contains `extraction.processingStatus`, the parsed barcode under
-`extraction.result.barcode`, applied settings under
-`configurationUsed.extraction.barcodeSettings`, and runtime information. Set
-`configuration.extraction.barcodeSettings.barcodeImageReturnEnabled` to include
-the extracted barcode image.
+The response contains `extraction.processingStatus`, the parsed barcode in `extraction.result.barcode`, the applied settings in `configurationUsed.extraction.barcodeSettings`, and runtime information. To also get the barcode image back, set `configuration.extraction.barcodeSettings.barcodeImageReturnEnabled` to `true`.
+
+## Generic image verification
+
+`POST /api/v3/verify-generic-image` runs the generative AI check on one image, which doesn't have to be an identity document.
+
+```bash
+curl -X POST http://localhost:8080/api/v3/verify-generic-image \
+  -F 'configuration={"verification":{"settings":{"generativeAiSensitivity":"Level5"}}}' \
+  -F "image=@/path/to/image.jpg"
+```
+
+The endpoint accepts the `image`, `configuration`, and `traceId` parts. `verification.settings.generativeAiSensitivity` takes `Level1` to `Level10` or `Disabled`.
+
+The response contains `verification.verdict` (`Accept`, `Reject`, or `Unverifiable`), the check result in `verification.checks.visualCheck`, `configurationUsed`, and `runtime`. The endpoint needs `ExtractAndVerify` mode and a license that includes it.
 
 ## Configuration
 
-V3 settings are supplied only inside the multipart `configuration` JSON object.
-Unsupported or misspelled settings return a structured HTTP `400` response
-containing the offending path.
+Send all V3 settings inside the multipart `configuration` JSON object. An unsupported or misspelled setting returns HTTP `400` with the path of the offending field. So does a setting sent as its own multipart part, such as `-F verification.useCase.verificationPolicy=HighAssurance`.
 
-Verification settings belong under:
+| Endpoint                       | Top-level `configuration` sections              |
+| ------------------------------ | ----------------------------------------------- |
+| `/api/v3/verify`               | `verification`, `extraction`, `imageAssessment` |
+| `/api/v3/extract`              | `extraction`, `imageAssessment`                 |
+| `/api/v3/extract-barcode`      | `extraction.barcodeSettings`                    |
+| `/api/v3/verify-generic-image` | `verification.settings.generativeAiSensitivity` |
 
--   `verification.settings`
--   `verification.useCase`
+Omitted settings use their defaults. The response reports the settings it applied in `configurationUsed`.
 
-See [the docs for configuring
-verification](https://docs.microblink.com/verify/configuration) for more
-detail.
+Verification settings go under `verification.settings` and `verification.useCase`. The OpenAPI schema lists every setting each endpoint accepts. For what the settings do, see [configuring verification](https://docs.microblink.com/verify/configuration).
 
-## Validation errors
+## Errors
 
-Invalid V3 request configuration returns a structured HTTP `400` response:
+### Validation errors
+
+An invalid V3 request returns HTTP `400` with a structured body:
 
 ```json
 {
@@ -178,23 +167,19 @@ Invalid V3 request configuration returns a structured HTTP `400` response:
 }
 ```
 
-Clients can use `path` to identify the invalid request field and `reason` for
-the diagnostic text.
+Use `path` to find the invalid field and `reason` for the diagnostic text. The possible `code` values are `InvalidParameter`, `InvalidParameterValue`, `InvalidParameterCombination`, `DuplicateParameter`, and `InvalidRequestFormat`.
 
-Validation error codes are:
+### Other responses
 
--   `InvalidParameter`
--   `InvalidParameterValue`
--   `InvalidParameterCombination`
--   `DuplicateParameter`
--   `InvalidRequestFormat`
+| Status | When                                                                                                                                                          |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `/api/v3/verify` or `/api/v3/verify-generic-image` is called in [`Extract` mode](deployment-modes.md#extraction).                                             |
+| `401`  | The license check failed: the license is locked or its server permission was not granted. See [Licensing](licensing.md#license-behavior).                     |
+| `403`  | The [license](licensing.md#license-behavior) doesn't allow the requested operation.                                                                           |
+| `413`  | The request body or an image is too large, including an image over 60 megapixels after decoding.                                                              |
+| `429`  | The instance is at capacity. The response includes `Retry-After` and a JSON `message`. See [Queueing and backpressure](scaling.md#queueing-and-backpressure). |
+| `500`  | Internal error while processing the request. The body has an error message and no results.                                                                    |
+| `503`  | The instance is not ready yet, because its models are still loading, or it is shutting down.                                                                  |
+| `504`  | Processing didn't finish in time.                                                                                                                             |
 
-Other operational responses include:
-
--   HTTP `400` when `/api/v3/verify` is called in
-    [`Extract` mode](deployment-modes.md#extraction).
--   HTTP `403` when the
-    [active license](licensing.md#license-behavior) does not permit document
-    verification.
--   HTTP `429` when the instance has reached its configured request capacity;
-    see [Queueing and backpressure](scaling.md#queueing-and-backpressure).
+On the verification endpoints, a `200` response means the request was processed, not that the document passed: check `verification.verdict`. To investigate a request, keep its `runtime.executionId` and your `traceId`.

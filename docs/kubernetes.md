@@ -1,126 +1,111 @@
 # Kubernetes and Helm
 
-The Helm deployment runs one on-prem API container per pod.
-Each pod contains the API, processing workers, and runtime models.
+Deploy the on-prem API to Kubernetes with the bundled Helm chart. Each pod runs one container, a single process with the API, the processing workers, and the runtime models.
 
-## Prerequisites
+## Quick start
 
--   Kubernetes 1.19 or newer
--   `kubectl` configured for the target cluster
--   At least one Linux AMD64 worker node
--   Helm 3
--   A [license](licensing.md)
--   The image version listed in the product release
--   The chart bundled in the matching documentation revision
+Prerequisites:
 
-## Use the bundled chart
+-   Kubernetes 1.19 or newer with at least one Linux AMD64 node
+-   `kubectl` configured for the target cluster, and Helm 3
+-   Your [license](licensing.md) key and application ID
+-   The image version listed in the product release, and the chart from the matching revision of this repository
 
-The complete reference chart and default values are included at
-[`deploy/helm/blinkid-verify`](../deploy/helm/blinkid-verify/README.md). From
-the repository root, inspect and validate them with:
+Run the commands from the repository root, in the namespace where the API will run.
 
-```bash
-helm show values ./deploy/helm/blinkid-verify
-helm lint ./deploy/helm/blinkid-verify
-```
+### Create the license object
 
-## Create the license object
+Create the license Secret `microblink-license` in that namespace, as described in [Licensing](licensing.md#kubernetes). The chart reads it by default.
 
-Create a Kubernetes Secret with the license values:
+### Configure the release
+
+Create `values.yaml` with the values you must set:
 
 ```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-    name: microblink-license
-type: Opaque
-stringData:
-    LICENSE_KEY: <license-key>
-    LICENSE_APPLICATION_ID: <application-id>
-```
-
-Apply it in the namespace where the chart will be installed:
-
-```bash
-kubectl apply -f license-secret.yaml
-```
-
-See [Licensing](licensing.md) for the runtime license behavior.
-
-## Configure the release
-
-Create a values file:
-
-```yaml
-auth:
-    license:
-        secretName: microblink-license
-        createSecret: false
-
 blinkIdVerify:
-    replicaCount: 1
-
     image:
-        repository: us-docker.pkg.dev/document-verification-public/on-prem/core
         tag: <image-version>
-
-    resources:
-        requests:
-            cpu: "2"
-            memory: 4Gi
-        limits:
-            cpu: "4"
-            memory: 8Gi
-
-    nodeSelector:
-        kubernetes.io/arch: amd64
 
     env:
         DOCVER_WORKFLOW: ExtractAndVerify
-        MicroblinkInflightLimit: "1"
-        MicroblinkQueueLimit: "1"
 ```
 
-Set `<image-version>` to the version listed in the product release. Keep
-`DOCVER_WORKFLOW: ExtractAndVerify` for document verification.
-For document and barcode extraction without verification, set
-`DOCVER_WORKFLOW: Extract` instead. See
-[Deployment modes](deployment-modes.md) before changing the mode.
-See [Environment variables](environment-variables.md) for all supported
-runtime settings and image defaults.
+Set `<image-version>` to the version from the product release. Keep `DOCVER_WORKFLOW: ExtractAndVerify` for document verification, or set `Extract` for extraction without verification; see [Deployment modes](deployment-modes.md).
 
-The image default for `MicroblinkQueueLimit` is `0`. The chart uses `1` to absorb
-one short Kubernetes routing burst per pod without creating a large internal
-backlog. See
-[Queueing and backpressure](scaling.md#queueing-and-backpressure) before
-changing it.
+Everything else uses the chart defaults: the `us-docker.pkg.dev/document-verification-public/on-prem/core` image, one replica, requests of 2 CPUs and 4 GiB, limits of 4 CPUs and 8 GiB, and AMD64 nodes only. The [chart README](../deploy/helm/blinkid-verify/README.md#values) lists them.
 
-The chart values also configure the Service, Ingress, probes, scheduling,
-security contexts, writable temporary volumes, extra environment variables,
-and additional Secret imports.
+### Install the chart
+
+```bash
+helm install microblink-self-hosted \
+  ./deploy/helm/blinkid-verify \
+  --values values.yaml
+
+helm status microblink-self-hosted
+kubectl get pods --selector app.kubernetes.io/instance=microblink-self-hosted
+```
+
+### Access the API
+
+The chart creates a ClusterIP Service on port `8080`. Forward it locally and keep the command running:
+
+```bash
+kubectl port-forward service/microblink-self-hosted-blinkid-verify 8080:8080
+```
+
+In another terminal, wait until the API is ready:
+
+```bash
+curl --fail http://localhost:8080/health/ready
+```
+
+Then send a test request with the sample images from steps 3 and 4 of the [quick start](README.md#quick-start).
+
+If you override the generated resource names, find the Service by its release label:
+
+```bash
+kubectl get service --selector app.kubernetes.io/instance=microblink-self-hosted
+```
+
+To expose the API outside the cluster, connect the Service to your existing ingress or gateway, or enable the chart's Ingress with `blinkIdVerify.ingress.enabled`. Then continue with [API integration](api-integration.md).
+
+## Chart values
+
+To see every value and its default:
+
+```bash
+helm show values ./deploy/helm/blinkid-verify
+```
+
+The [chart README](../deploy/helm/blinkid-verify/README.md) describes the values. Set supported environment variables under `blinkIdVerify.env` or `blinkIdVerify.extraEnv`, and load extra environment variables from Secrets with `blinkIdVerify.extraSecrets`. The [environment-variable reference](environment-variables.md) lists what you can set.
+
+The chart leaves `MicroblinkInflightLimit` unset, so the image derives it from the pod's CPU and memory, and sets `MicroblinkQueueLimit` to `2`, the image default, so each pod can absorb a short routing burst without building a large backlog. Read [Workflow and capacity](environment-variables.md#workflow-and-capacity) and [Queueing and backpressure](scaling.md#queueing-and-backpressure) before setting either.
+
+## Probes
+
+The chart checks the container on its `health` port (`8081`), where a listener of its own answers health checks however busy the API's port is:
+
+| Probe     | Path            | Default timing                                                        |
+| --------- | --------------- | --------------------------------------------------------------------- |
+| Startup   | `/health/ready` | Every 10 seconds; restart after 60 failures (10 minutes)              |
+| Readiness | `/health/ready` | Every 15 seconds, initial delay 30 seconds; unready after 10 failures |
+| Liveness  | `/health/live`  | Every 30 seconds, initial delay 60 seconds; restart after 5 failures  |
+
+`/health/live` answers as soon as the process starts. `/health/ready` succeeds once the models are loaded and every worker in the pod is ready, so a pod receives traffic only at full capacity. Change the timing under `blinkIdVerify.probes`.
 
 ## Security and writable storage
 
-The chart defaults run the container as non-root UID `65534` with a read-only
-root filesystem, all Linux capabilities dropped, privilege escalation
-disabled, and the runtime-default seccomp profile. The pod filesystem group
-allows that user to write the mounted temporary volumes. Kubernetes API token
-mounting is disabled because the product does not call the Kubernetes API.
+By default the container runs as non-root UID `65534` with a read-only root filesystem, all Linux capabilities dropped, privilege escalation disabled, and the `RuntimeDefault` seccomp profile. The pod `fsGroup` lets that user write to the mounted volumes. The chart disables Kubernetes API token mounting because the product doesn't call the Kubernetes API.
 
-Writable `emptyDir` volumes are mounted at `/tmp` and `/var/tmp`. Optional size
-limits are available under `blinkIdVerify.volumes`; file logging adds a bounded
-`/var/log` volume when enabled.
+The chart mounts writable `emptyDir` volumes at `/tmp` and `/var/tmp`. Set size limits under `blinkIdVerify.volumes`.
 
-The chart's default pod termination grace period is 30 seconds. Keep it longer
-than `MICROBLINK_SHUTDOWN_GRACE_SECONDS`, which defaults to 10 seconds, so the
-container can stop all managed processes before Kubernetes sends `SIGKILL`.
-See [Health and shutdown](environment-variables.md#health-and-shutdown) for the
-container-side behavior.
+The pod termination grace period defaults to 30 seconds. Keep it longer than `MICROBLINK_SHUTDOWN_GRACE_SECONDS` (default 10 seconds) so the container can finish the requests it is processing before Kubernetes sends `SIGKILL`. See [Health and shutdown](environment-variables.md#health-and-shutdown).
+
+The image contains the API and the libraries it loads, and no shell or other tools, so `kubectl exec` has nothing to start. To delay termination while a load balancer stops routing to a pod, use the `sleep` lifecycle action (`lifecycle.preStop.sleep.seconds`, Kubernetes 1.34 or later) rather than an `exec` hook that runs `sleep`, which has nothing to run in this image.
 
 ## Logging
 
-Standard output and standard error are enabled by default and should be
-collected by the cluster logging system. Set:
+Logs go to standard output and standard error; collect them with your cluster logging system. If you also need log files under `/var/log`, set:
 
 ```yaml
 blinkIdVerify:
@@ -128,79 +113,11 @@ blinkIdVerify:
         enabled: true
 ```
 
-only when files under `/var/log` are also required. Enabling it mounts another
-`emptyDir`; configure `blinkIdVerify.volumes.varLog.sizeLimit` to bound local
-disk use.
-See [Environment variables](environment-variables.md#logging-and-metrics) for
-the generated filenames.
+This mounts another `emptyDir` at `/var/log`. Set `blinkIdVerify.volumes.varLog.sizeLimit` to bound its disk use. The container writes `/var/log/api.log`; see [Logging](environment-variables.md#logging).
 
-## Install the chart
+## Update and roll back
 
-```bash
-helm install microblink-self-hosted \
-  ./deploy/helm/blinkid-verify \
-  --values values.yaml
-```
-
-Check the release and pods:
-
-```bash
-helm status microblink-self-hosted
-kubectl get pods \
-  --selector app.kubernetes.io/instance=microblink-self-hosted
-```
-
-The chart configures liveness and readiness checks using `/health/live` and
-`/health/ready`.
-
-## Access the API
-
-The chart creates a Kubernetes Service on port `8080`. To test it directly:
-
-```bash
-kubectl port-forward service/microblink-self-hosted-blinkid-verify 8080:8080
-curl --fail http://localhost:8080/health/ready
-```
-
-With the default `ExtractAndVerify` workflow, send a verification request:
-
-```bash
-curl --fail --location --output sample-front.jpg \
-  https://storage.googleapis.com/microblink-data-public/microblink-api/test-set/blinkid/SGP_ID_FRONT_new/SGP_ID_FRONT_sample.jpg
-curl --fail --location --output sample-back.jpg \
-  https://storage.googleapis.com/microblink-data-public/microblink-api/test-set/blinkid/SGP_ID_BACK_new/SGP_ID_BACK_sample.jpg
-
-curl -X POST http://localhost:8080/api/v3/verify \
-  -F "imageFirstSide=@sample-front.jpg" \
-  -F "imageSecondSide=@sample-back.jpg"
-```
-
-With the `Extract` workflow, `/api/v3/verify` is disabled. Send an extraction
-request instead:
-
-```bash
-curl -X POST http://localhost:8080/api/v3/extract \
-  -F "imageFirstSide=@sample-front.jpg"
-```
-
-If the release overrides generated resource names, find the Service by release
-label:
-
-```bash
-kubectl get service \
-  --selector app.kubernetes.io/instance=microblink-self-hosted
-```
-
-Connect the Service to the deployment's existing ingress or gateway when the
-API must be reachable outside the cluster. The chart can also create an Ingress
-when its Ingress values are enabled.
-
-Continue with the [API integration](api-integration.md) examples after the
-readiness check succeeds.
-
-## Update the release
-
-Set the intended image version and apply the updated values:
+Read the release notes for configuration or API changes first. Then set the new image version in `values.yaml` and upgrade:
 
 ```bash
 helm upgrade microblink-self-hosted \
@@ -208,9 +125,7 @@ helm upgrade microblink-self-hosted \
   --values values.yaml
 ```
 
-Review the release notes for configuration or API changes before updating.
-
-To return to the previous Helm revision:
+To return to an earlier Helm revision:
 
 ```bash
 helm history microblink-self-hosted
@@ -219,10 +134,4 @@ helm rollback microblink-self-hosted <revision>
 
 ## Capacity
 
-Set `blinkIdVerify.resources` and `blinkIdVerify.replicaCount` using results
-from a representative load test. See
-[Scaling](scaling.md#estimating-capacity) for the supported capacity signals
-and general guidance.
-
-Review the release notes for configuration or API changes before updating an
-older deployment.
+Set `blinkIdVerify.resources` and `blinkIdVerify.replicaCount` from the results of a representative load test. The container derives its worker count from the CPU and memory limits in `blinkIdVerify.resources.limits`; see [Sizing an instance](scaling.md#sizing-an-instance) and [Estimating capacity](scaling.md#estimating-capacity).

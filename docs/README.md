@@ -1,45 +1,23 @@
-# Microblink Self-Hosted Core
+# Microblink on-prem API
 
-Microblink Self-Hosted Core packages Microblink document extraction and
-verification capabilities for customer-managed environments. It is distributed
-as a single container image containing the API, processing workers, and runtime
-models.
+The Microblink on-prem API runs Microblink document extraction and verification in your own environment. It ships as one container image that holds the API, the processing workers, and the runtime models.
 
-The same image supports two modes:
+## Quick start
 
--   **Extraction + Verification** for extraction and/or document verification.
--   **Extraction** for document and barcode extraction.
+You need:
 
-The runtime uses a MicroblinkCore license. The enabled operations depend on the
-license capabilities and the selected [deployment mode](deployment-modes.md).
+-   A Linux AMD64 host with Docker, or a Kubernetes cluster with AMD64 nodes.
+-   The `LICENSE_KEY` and `LICENSE_APPLICATION_ID` values from your [license](licensing.md).
+-   The image version listed in the product release.
 
-## Distribution
-
--   Container image:
-    `us-docker.pkg.dev/document-verification-public/on-prem/core:<version>`
--   Bundled Helm chart:
-    [`deploy/helm/blinkid-verify`](../deploy/helm/blinkid-verify/README.md)
--   Bundled Docker Compose deployment:
-    [`deploy/docker-compose`](../deploy/docker-compose/README.md)
-
-Use the image version listed in the product release with the deployment
-artifacts bundled in the matching documentation revision.
-
-## Quickstart
-
-1. Obtain the `LICENSE_KEY` and `LICENSE_APPLICATION_ID` values supplied with
-   the [MicroblinkCore license](licensing.md).
-2. Keep the default `ExtractAndVerify` mode for document verification, or choose
-   another mode as described in [Deployment modes](deployment-modes.md).
-3. Start the product with [Docker Compose](docker-compose.md) or
-   [Kubernetes and Helm](kubernetes.md).
-4. Wait for the readiness endpoint:
+1. Start the API with [Docker Compose](docker-compose.md) or [Kubernetes and Helm](kubernetes.md). The default mode, `ExtractAndVerify`, enables document verification; see [Deployment modes](deployment-modes.md) for the extraction-only mode. On Kubernetes, forward the Service to `localhost:8080` first, as described in [Access the API](kubernetes.md#access-the-api).
+2. Wait until the API is ready. In `ExtractAndVerify` mode this includes loading the verification models, so repeat the check until it succeeds.
 
     ```bash
     curl --fail http://localhost:8080/health/ready
     ```
 
-5. Send a verification request:
+3. Download sample images and send a verification request:
 
     ```bash
     curl --fail --location --output sample-front.jpg \
@@ -52,41 +30,52 @@ artifacts bundled in the matching documentation revision.
       -F "imageSecondSide=@sample-back.jpg"
     ```
 
-    Extraction endpoints are also available when the license permits them:
+4. If your license includes extraction, try an extraction request too. In `Extract` mode this is the request to send, because `/api/v3/verify` is disabled.
 
     ```bash
     curl -X POST http://localhost:8080/api/v3/extract \
       -F "imageFirstSide=@sample-front.jpg"
     ```
 
-The runtime serves its Self-Hosted OpenAPI document at
-`GET /api/v3/schema.json`; see [API integration](api-integration.md) for request
-formats and examples.
+The running API serves its OpenAPI document at `GET /api/v3/schema.json`. Treat it as the API contract for the installed version.
 
-General product guidance is available at
-[docs.microblink.com/verify](https://docs.microblink.com/verify), with published
-changes under [release notes](https://docs.microblink.com/verify/release-notes).
-Use the runtime OpenAPI document as the contract for the installed version.
+## Distribution
 
-## Documentation
+| Artifact               | Location                                                                |
+| ---------------------- | ----------------------------------------------------------------------- |
+| Container image        | `us-docker.pkg.dev/document-verification-public/on-prem/core:<version>` |
+| Docker Compose example | [`deploy/docker-compose`](../deploy/docker-compose/README.md)           |
+| Helm chart             | [`deploy/helm/blinkid-verify`](../deploy/helm/blinkid-verify/README.md) |
 
-### Understand and integrate
+Use the image version from the product release with the deployment files from the matching revision of this repository.
 
--   [Deployment modes](deployment-modes.md) explains verification-first and
-    extraction-only operation.
--   [Licensing](licensing.md) explains credentials, Secrets, and capability
-    enforcement.
--   [API integration](api-integration.md) covers endpoints, multipart requests,
-    responses, and operational errors.
+## Guides
 
 ### Deploy
 
--   [Docker Compose](docker-compose.md) uses the bundled single-host reference.
--   [Kubernetes and Helm](kubernetes.md) uses the bundled chart and values.
+-   [Docker Compose](docker-compose.md): run one instance on a single host.
+-   [Kubernetes and Helm](kubernetes.md): run replicas with the bundled chart.
+
+### Integrate
+
+-   [API integration](api-integration.md): endpoints, multipart requests, limits, and error responses.
+-   [Verify SDK and API integration](verify-sdk-api-integration.md): requests that start in a Verify SDK, the
+    configuration the server owns, and injection-attack results.
+-   [Deployment modes](deployment-modes.md): verification plus extraction, or extraction only.
+
+### Configure
+
+-   [Environment variables](environment-variables.md): every supported setting and its default.
 
 ### Operate
 
--   [Environment variables](environment-variables.md) is the supported
-    customer-configuration reference.
--   [Scaling](scaling.md) covers capacity testing, queueing and backpressure,
-    replicas, and autoscaling.
+-   [Scaling](scaling.md): capacity testing, request queueing and `429` responses, replicas, and autoscaling.
+-   [Licensing](licensing.md): license values, Kubernetes Secrets, and what the license allows.
+
+## More documentation
+
+Product documentation and release notes:
+
+-   [docs.microblink.com/on-prem](https://docs.microblink.com/on-prem)
+-   [docs.microblink.com/verify](https://docs.microblink.com/verify) and its [release notes](https://docs.microblink.com/verify/release-notes)
+-   [docs.microblink.com/blinkid](https://docs.microblink.com/blinkid)
